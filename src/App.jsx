@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Cloud, Sun, Wind, Droplet, Search, MapPin, CloudRain, CloudSnow, CloudDrizzle } from 'lucide-react';
-import './style.css'
+import './style.css';
 
-const DJANGO_BASE_URL = 'http://localhost:8000/api/v1/weather/';
+
 
 const WeatherIconMap = {
   '01d': Sun,
@@ -25,46 +25,10 @@ const WeatherIconMap = {
   '50n': Wind,
 };
 
-const mockData = {
-  'roma': {
-    city: 'Roma',
-    country: 'IT',
-    temperature: 19,
-    description: 'Cielo sereno',
-    icon: '01d',
-    humidity: 65,
-    wind_speed: 12,
-    feels_like: 18,
-  },
-  'milano': {
-    city: 'Milano',
-    country: 'IT',
-    temperature: 14,
-    description: 'Nuvole sparse',
-    icon: '03d',
-    humidity: 78,
-    wind_speed: 8,
-    feels_like: 13,
-  },
-};
-
-const mockFetchWeather = async (city) => {
-  await new Promise(resolve => setTimeout(resolve, 1500)); 
-
-  const normalizedCity = city.toLowerCase();
-
-  if (mockData[normalizedCity]) {
-    return { success: true, data: mockData[normalizedCity] };
-  } else if (city) {
-    return { success: false, error: "Città non trovata. Prova 'Roma' o 'Milano'." };
-  } else {
-     return { success: false, error: "Inserisci una città." };
-  }
-};
-
 const App = () => {
   const [city, setCity] = useState('');
   const [weatherData, setWeatherData] = useState(null);
+  const [multiCityData, setMultiCityData] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [currentCity, setCurrentCity] = useState('Roma');
@@ -72,7 +36,7 @@ const App = () => {
 
   const fetchWeather = async (searchCity) => {
     if (!searchCity) {
-      setError("Per favore, inserisci il nome di una città.");
+      setError('Per favore, inserisci il nome di una città.');
       setWeatherData(null);
       return;
     }
@@ -82,14 +46,16 @@ const App = () => {
     setCurrentCity(searchCity);
 
     try {
-      const result = await mockFetchWeather(searchCity);
+      const response = await fetch(`${DJANGO_BASE_URL}${searchCity}`);
+      const result = await response.json();
+
       if (result.success) {
         setWeatherData(result.data);
       } else {
         throw new Error(result.error);
       }
     } catch (err) {
-      console.error("Errore di fetching:", err.message);
+      console.error('Errore di fetching:', err.message);
       setError(err.message);
       setWeatherData(null);
     } finally {
@@ -97,8 +63,35 @@ const App = () => {
     }
   };
 
+  const fetchMultiCityWeather = async () => {
+    setLoading(true);
+    setError('');
+
+    try {
+      const response = await fetch(`${DJANGO_BASE_URL}multiple`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cities: ['Roma', 'Milano'] }),
+      });
+      const result = await response.json();
+
+      if (result.success) {
+        setMultiCityData(result.data);
+      } else {
+        throw new Error(result.error);
+      }
+    } catch (err) {
+      console.error('Errore fetching multi-città:', err.message);
+      setError(err.message);
+      setMultiCityData([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     fetchWeather(currentCity);
+    fetchMultiCityWeather();
   }, []);
 
   const handleSearch = (e) => {
@@ -134,7 +127,7 @@ const App = () => {
       );
     }
 
-    if (!weatherData) {
+    if (!weatherData && !showMultiCity) {
       return (
         <div className="no-data">
           <Cloud className="no-data-icon" />
@@ -143,7 +136,6 @@ const App = () => {
       );
     }
 
-    // Vista singola: stessi dati della multi, ma layout espanso
     const singleView = (
       <div className="weather-container">
         <div className="toggle-section">
@@ -177,7 +169,6 @@ const App = () => {
       </div>
     );
 
-    // Vista multi: come prima
     const multiView = (
       <div>
         <div className="toggle-section">
@@ -186,7 +177,7 @@ const App = () => {
           </button>
         </div>
         <div className="multi-city-container">
-          {Object.values(mockData).map((data, index) => {
+          {multiCityData.map((data, index) => {
             const Icon = WeatherIconMap[data.icon] || Sun;
             return (
               <div key={index} className="city-summary">
@@ -234,7 +225,7 @@ const App = () => {
           <p className="subtitle">Previsioni meteo in tempo reale</p>
         </div>
 
-        <form className="search-form" onSubmit={handleSearch}>
+        <div className="search-form">
           <div className="input-wrapper">
             <input
               className="input"
@@ -247,20 +238,20 @@ const App = () => {
           </div>
           <button
             className="search-button"
-            type="submit"
+            onClick={handleSearch}
             disabled={loading}
             aria-label="Avvia la ricerca"
           >
             <Search className="search-icon" />
           </button>
-        </form>
+        </div>
 
         <div className="content-container">
           {renderWeatherContent()}
         </div>
 
         <div className="footer">
-          <p className="footer-text">Powered by React + Django</p>
+          <p className="footer-text">Powered by React + Node.js</p>
         </div>
       </div>
     </div>
