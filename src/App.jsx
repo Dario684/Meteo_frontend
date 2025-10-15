@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Cloud, Sun, Wind, Droplet, Search, MapPin, CloudRain, CloudSnow, CloudDrizzle } from 'lucide-react';
 import './style.css';
 
-
+const API_BASE_URL = 'http://localhost:8000/api/v1/weather/';
 
 const WeatherIconMap = {
   '01d': Sun,
@@ -27,12 +27,19 @@ const WeatherIconMap = {
 
 const App = () => {
   const [city, setCity] = useState('');
+  const [cities, setCities] = useState(['Roma', 'Milano']);
+  const [newCity, setNewCity] = useState('');
   const [weatherData, setWeatherData] = useState(null);
   const [multiCityData, setMultiCityData] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [currentCity, setCurrentCity] = useState('Roma');
   const [showMultiCity, setShowMultiCity] = useState(false);
+
+  // Normalizza il nome della città (es. "napoli" → "Napoli")
+  const normalizeCity = (city) => {
+    return city.charAt(0).toUpperCase() + city.slice(1).toLowerCase();
+  };
 
   const fetchWeather = async (searchCity) => {
     if (!searchCity) {
@@ -43,10 +50,13 @@ const App = () => {
 
     setLoading(true);
     setError('');
-    setCurrentCity(searchCity);
+    setCurrentCity(normalizeCity(searchCity));
 
     try {
-      const response = await fetch(`${DJANGO_BASE_URL}${searchCity}`);
+      const response = await fetch(`${API_BASE_URL}${encodeURIComponent(searchCity)}`);
+      if (!response.ok) {
+        throw new Error(`Errore HTTP: ${response.status}`);
+      }
       const result = await response.json();
 
       if (result.success) {
@@ -56,7 +66,11 @@ const App = () => {
       }
     } catch (err) {
       console.error('Errore di fetching:', err.message);
-      setError(err.message);
+      if (err.message.includes('Failed to fetch')) {
+        setError('Impossibile connettersi al server. Verifica che il backend sia in esecuzione.');
+      } else {
+        setError(err.message);
+      }
       setWeatherData(null);
     } finally {
       setLoading(false);
@@ -68,11 +82,14 @@ const App = () => {
     setError('');
 
     try {
-      const response = await fetch(`${DJANGO_BASE_URL}multiple`, {
+      const response = await fetch(`${API_BASE_URL}multiple`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cities: ['Roma', 'Milano'] }),
+        body: JSON.stringify({ cities }),
       });
+      if (!response.ok) {
+        throw new Error(`Errore HTTP: ${response.status}`);
+      }
       const result = await response.json();
 
       if (result.success) {
@@ -82,8 +99,54 @@ const App = () => {
       }
     } catch (err) {
       console.error('Errore fetching multi-città:', err.message);
-      setError(err.message);
+      if (err.message.includes('Failed to fetch')) {
+        setError('Impossibile connettersi al server. Verifica che il backend sia in esecuzione.');
+      } else {
+        setError(err.message);
+      }
       setMultiCityData([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Aggiungi una nuova città all'elenco
+  const handleAddCity = async (e) => {
+    e.preventDefault();
+    if (!newCity) {
+      setError('Inserisci il nome di una città.');
+      return;
+    }
+
+    const normalizedNewCity = normalizeCity(newCity);
+    if (cities.includes(normalizedNewCity)) {
+      setError('Questa città è già presente nell\'elenco.');
+      setNewCity('');
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+
+    // Verifica se la città esiste con una chiamata preliminare
+    try {
+      const response = await fetch(`${API_BASE_URL}${encodeURIComponent(normalizedNewCity)}`);
+      if (!response.ok) {
+        throw new Error(`Errore HTTP: ${response.status}`);
+      }
+      const result = await response.json();
+
+      if (!result.success) {
+        throw new Error(result.error);
+      }
+
+      // Aggiungi la città all'elenco
+      setCities([...cities, normalizedNewCity]);
+      setNewCity('');
+      await fetchMultiCityWeather(); // Aggiorna i dati multi-città
+    } catch (err) {
+      console.error('Errore aggiungendo città:', err.message);
+      setError(err.message === 'Città non trovata.' ? 'Città non trovata. Prova un altro nome.' : 'Errore del server. Riprova.');
     } finally {
       setLoading(false);
     }
@@ -92,7 +155,7 @@ const App = () => {
   useEffect(() => {
     fetchWeather(currentCity);
     fetchMultiCityWeather();
-  }, []);
+  }, [cities]);
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -140,7 +203,7 @@ const App = () => {
       <div className="weather-container">
         <div className="toggle-section">
           <button className="toggle-button" onClick={() => setShowMultiCity(true)}>
-            Mostra Altre Città (Roma & Milano)
+            Mostra Tutte le Città
           </button>
         </div>
         <CurrentIcon className="weather-icon" />
@@ -176,37 +239,61 @@ const App = () => {
             Torna alla Vista Singola
           </button>
         </div>
+        <div className="add-city-form">
+          <div className="input-wrapper">
+            <input
+              className="input"
+              type="text"
+              value={newCity}
+              onChange={(e) => setNewCity(e.target.value)}
+              placeholder="Aggiungi una città..."
+              aria-label="Aggiungi città"
+            />
+          </div>
+          <button
+            className="search-button"
+            onClick={handleAddCity}
+            disabled={loading}
+            aria-label="Aggiungi città"
+          >
+            <MapPin className="search-icon" />
+          </button>
+        </div>
         <div className="multi-city-container">
-          {multiCityData.map((data, index) => {
-            const Icon = WeatherIconMap[data.icon] || Sun;
-            return (
-              <div key={index} className="city-summary">
-                <Icon className="weather-icon-small" />
-                <div className="city-header-multi">
-                  <h3 className="city-name-small">{data.city}</h3>
-                  <span className="country-code-small">{data.country}</span>
-                </div>
-                <div className="temp-badge">
-                  <span className="summary-temp">{data.temperature}°</span>
-                </div>
-                <p className="summary-desc">{data.description}</p>
-                <div className="summary-details">
-                  <div className="summary-detail">
-                    <div className="summary-detail-label">Umidità</div>
-                    <div className="summary-detail-value">{data.humidity}%</div>
+          {multiCityData.length === 0 ? (
+            <p className="no-data-text">Nessuna città aggiunta. Inseriscine una!</p>
+          ) : (
+            multiCityData.map((data, index) => {
+              const Icon = WeatherIconMap[data.icon] || Sun;
+              return (
+                <div key={index} className="city-summary">
+                  <Icon className="weather-icon-small" />
+                  <div className="city-header-multi">
+                    <h3 className="city-name-small">{data.city}</h3>
+                    <span className="country-code-small">{data.country}</span>
                   </div>
-                  <div className="summary-detail">
-                    <div className="summary-detail-label">Vento</div>
-                    <div className="summary-detail-value">{data.wind_speed} km/h</div>
+                  <div className="temp-badge">
+                    <span className="summary-temp">{data.temperature}°</span>
                   </div>
-                  <div className="summary-detail">
-                    <div className="summary-detail-label">Percepita</div>
-                    <div className="summary-detail-value">{data.feels_like}°C</div>
+                  <p className="summary-desc">{data.description}</p>
+                  <div className="summary-details">
+                    <div className="summary-detail">
+                      <div className="summary-detail-label">Umidità</div>
+                      <div className="summary-detail-value">{data.humidity}%</div>
+                    </div>
+                    <div className="summary-detail">
+                      <div className="summary-detail-label">Vento</div>
+                      <div className="summary-detail-value">{data.wind_speed} km/h</div>
+                    </div>
+                    <div className="summary-detail">
+                      <div className="summary-detail-label">Percepita</div>
+                      <div className="summary-detail-value">{data.feels_like}°C</div>
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
       </div>
     );
